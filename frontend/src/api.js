@@ -1,7 +1,13 @@
 import axios from "axios";
 
+// VITE_BACKEND_URL overrides; otherwise production builds use the Render backend.
+// (The old VITE_API_URL variable on Vercel still points at the retired Railway backend.)
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || "http://localhost:8000/api",
+  baseURL:
+    import.meta.env.VITE_BACKEND_URL ||
+    (import.meta.env.PROD
+      ? "https://dobbe-backend.onrender.com/api"
+      : "http://localhost:8000/api"),
 });
 
 // Attach JWT token to every request automatically
