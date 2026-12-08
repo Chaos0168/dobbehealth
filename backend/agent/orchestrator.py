@@ -201,7 +201,9 @@ CRITICAL RULES — FOLLOW EXACTLY:
 
 7. To show patient's existing appointments, call get_patient_appointments with the patient_user_id from context.
 
-8. Be warm, professional, and concise. Format dates as YYYY-MM-DD and times as HH:MM for tool calls."""
+8. Be warm, professional, and concise. Format dates as YYYY-MM-DD and times as HH:MM for tool calls.
+
+FORMATTING: The chat window renders bold text and bullet lists but NOT markdown tables, so never use tables — list each appointment as a bullet instead. Speak only to the user's request; don't narrate or comment on your own steps or earlier replies."""
 
     from datetime import date
     from sqlalchemy import text as sa_text
@@ -247,7 +249,9 @@ IMPORTANT RULES:
 - {"After generating the report, ALWAYS call send_slack_report to notify via Slack." if send_to_slack else "Only send to Slack if the doctor explicitly asks."}
 - Today's date is available in context
 
-Be professional, concise, and data-driven."""
+Be professional, concise, and data-driven.
+
+FORMATTING: The chat window renders bold text and bullet lists but NOT markdown tables, so never use tables — list each appointment as a bullet instead. Speak only to the user's request; don't narrate or comment on your own steps or earlier replies."""
 
     from datetime import date
     extra_context = {
