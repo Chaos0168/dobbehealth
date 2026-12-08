@@ -68,7 +68,7 @@ FastAPI Backend (port 8000)
       │        ├── find_next_available_slot    → PostgreSQL (auto-reschedule)
       │        └── reschedule_appointment      → PostgreSQL
       │
-      └── Groq API — Llama 4 Scout 17B — drives all tool orchestration
+      └── Claude API — Claude Haiku 5.5 — drives all tool orchestration
 ```
 
 **Key MCP principle:** Tools are discovered dynamically via `tools/list`. The LLM decides which tools to call based on descriptions alone — no hardcoded `if/else` routing anywhere in the backend.
@@ -103,7 +103,7 @@ FastAPI Backend (port 8000)
 | Frontend | React 18 + Vite + React Router |
 | Backend | FastAPI (fully async) |
 | MCP | `mcp` Python SDK — FastMCP, SSE transport |
-| LLM | Groq API — Llama 4 Scout 17B (free tier) |
+| LLM | Claude API — Claude Haiku 5.5 |
 | Database | PostgreSQL 15 (Docker) |
 | Scheduling | Google Calendar API |
 | Email | Resend API |
@@ -138,7 +138,7 @@ cp backend/.env.example backend/.env
 ```
 Fill in `backend/.env`:
 ```env
-GROQ_API_KEY=gsk_...
+ANTHROPIC_API_KEY=sk-ant-...
 RESEND_API_KEY=re_...
 SLACK_BOT_TOKEN=xoxb-...
 SLACK_CHANNEL_ID=C0XXXXXXX
@@ -189,9 +189,9 @@ Open: `http://localhost:3000`
 
 ## API Keys Setup
 
-### Groq (LLM — Free)
-1. [console.groq.com](https://console.groq.com) → API Keys → Create Key
-2. Add to `.env` as `GROQ_API_KEY`
+### Claude (LLM)
+1. [platform.claude.com](https://platform.claude.com) → API Keys → Create Key
+2. Add to `.env` as `ANTHROPIC_API_KEY` (optional `CLAUDE_MODEL`, default `claude-haiku-5-5`)
 
 ### Resend (Email — Free)
 1. [resend.com](https://resend.com) → API Keys → Create
@@ -282,7 +282,7 @@ dobbehealth/
 │   │       ├── slack_tool.py    # send_slack_report + send_slack_direct
 │   │       └── reschedule.py    # find_next_available_slot, reschedule_appointment
 │   ├── agent/
-│   │   └── orchestrator.py      # MCP client + Groq agentic loop
+│   │   └── orchestrator.py      # MCP client + Claude agentic loop
 │   ├── routes/
 │   │   ├── auth.py              # /api/auth/register, /login
 │   │   ├── chat.py              # /api/chat/

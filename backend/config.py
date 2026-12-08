@@ -11,10 +11,12 @@ class Settings(BaseSettings):
     def _use_asyncpg_driver(cls, v: str) -> str:
         # Railway/Render provide postgres:// or postgresql:// — SQLAlchemy async needs +asyncpg
         if v.startswith("postgres://"):
-            return v.replace("postgres://", "postgresql+asyncpg://", 1)
-        if v.startswith("postgresql://"):
-            return v.replace("postgresql://", "postgresql+asyncpg://", 1)
-        return v
+            v = v.replace("postgres://", "postgresql+asyncpg://", 1)
+        elif v.startswith("postgresql://"):
+            v = v.replace("postgresql://", "postgresql+asyncpg://", 1)
+        # Hosted DBs (Neon, Render external URLs) use libpq's sslmode=require,
+        # which SQLAlchemy's asyncpg dialect rejects; asyncpg wants ssl=require
+        return v.replace("sslmode=require", "ssl=require")
 
     # JWT
     jwt_secret_key: str
@@ -22,7 +24,7 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 1440
 
     # LLM
-    groq_api_key: str
+    anthropic_api_key: str
     mcp_server_url: str = "http://localhost:8001/sse"
 
     # Google Calendar

@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-DOBBE AI is an agentic doctor-appointment assistant built around **MCP (Model Context Protocol)**. A FastAPI backend exposes business logic as MCP tools via a separate MCP server process; a Groq-hosted LLM (Llama 4 Scout) dynamically discovers and calls those tools to handle two scenarios: patient appointment booking (with Google Calendar + email confirmation) and doctor reporting (with Slack notifications).
+DOBBE AI is an agentic doctor-appointment assistant built around **MCP (Model Context Protocol)**. A FastAPI backend exposes business logic as MCP tools via a separate MCP server process; Claude (Haiku 5.5, via the Anthropic SDK) dynamically discovers and calls those tools to handle two scenarios: patient appointment booking (with Google Calendar + email confirmation) and doctor reporting (with Slack notifications).
 
-**Core architectural principle**: there is no hardcoded `if/else` tool routing. The agent loop in `backend/agent/orchestrator.py` calls `tools/list` on the MCP server to get tool descriptions/schemas, hands them to Groq with `tool_choice="auto"`, and executes whatever the LLM decides via `tools/call`. When adding a new capability, add an MCP tool (with a clear docstring/description — the LLM relies on it) rather than adding branching logic to the orchestrator.
+**Core architectural principle**: there is no hardcoded `if/else` tool routing. The agent loop in `backend/agent/orchestrator.py` calls `tools/list` on the MCP server to get tool descriptions/schemas, hands them to Claude with `tool_choice={"type": "auto"}`, and executes whatever the LLM decides via `tools/call`. When adding a new capability, add an MCP tool (with a clear docstring/description — the LLM relies on it) rather than adding branching logic to the orchestrator.
 
 ## Running the stack
 
@@ -42,7 +42,7 @@ The MCP server **must be running** before/while the FastAPI backend handles chat
 
 ### Environment
 
-`backend/.env` (copy from `backend/.env.example`) requires: `DATABASE_URL`, `JWT_SECRET_KEY`, `GROQ_API_KEY`, `MCP_SERVER_URL`, Google Calendar credential paths, `RESEND_API_KEY`/`FROM_EMAIL`, `SLACK_BOT_TOKEN`/`SLACK_CHANNEL_ID`. Settings are loaded once via `backend/config.py` (`pydantic_settings.BaseSettings`) — import `settings` from there rather than re-reading env vars.
+`backend/.env` (copy from `backend/.env.example`) requires: `DATABASE_URL`, `JWT_SECRET_KEY`, `ANTHROPIC_API_KEY` (optional `CLAUDE_MODEL`, default `claude-haiku-5-5`), `MCP_SERVER_URL`, Google Calendar credential paths, `RESEND_API_KEY`/`FROM_EMAIL`, `SLACK_BOT_TOKEN`/`SLACK_CHANNEL_ID`. Settings are loaded once via `backend/config.py` (`pydantic_settings.BaseSettings`) — import `settings` from there rather than re-reading env vars.
 
 ### Frontend commands
 ```bash
@@ -76,7 +76,7 @@ FastAPI Backend (port 8000)
       │        ├── send_slack_report                         → Slack Block Kit API
       │        └── find_next_available_slot / reschedule_appointment → PostgreSQL
       │
-      └── Groq API — Llama 4 Scout 17B — drives all tool orchestration
+      └── Claude API — Claude Haiku 5.5 — drives all tool orchestration
 ```
 
 ### Backend layout (`backend/`)

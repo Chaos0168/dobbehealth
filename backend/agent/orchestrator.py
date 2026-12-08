@@ -4,7 +4,7 @@ agent/orchestrator.py — The MCP Client + LLM Agent Loop
 This is where the magic happens. This code:
 1. Connects to the MCP server (as an MCP Client)
 2. Calls tools/list to DYNAMICALLY discover all available tools
-3. Passes tools + user message to Groq (LLM)
+3. Passes tools + user message to Claude (LLM)
 4. LLM decides which tools to call
 5. We execute the tools via the MCP server
 6. Feed results back to LLM
@@ -13,15 +13,13 @@ This is where the magic happens. This code:
 This loop continues until the LLM says "I'm done" (no more tool calls).
 That's the agentic loop.
 """
-import json
 import os
-from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, asc
+from sqlalchemy import select, desc
 
+import anthropic
 from mcp import ClientSession
 from mcp.client.sse import sse_client
-from groq import AsyncGroq
 from dotenv import load_dotenv
 
 from models.orm import PromptHistory
@@ -29,21 +27,43 @@ from models.orm import PromptHistory
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 
 MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "http://localhost:8001/sse")
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
+CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
 
-groq_client = AsyncGroq(api_key=GROQ_API_KEY)
+# Reads ANTHROPIC_API_KEY from the environment
+claude_client = anthropic.AsyncAnthropic()
 
 
 async def _load_history(session_id: str, db: AsyncSession) -> list[dict]:
-    """Load past messages for this session to maintain context (multi-turn)"""
-    rows = await db.scalars(
+    """Load the most recent messages for this session to maintain context (multi-turn)"""
+    rows = (await db.scalars(
         select(PromptHistory)
         .where(PromptHistory.session_id == session_id)
-        .order_by(asc(PromptHistory.created_at))
+        .order_by(desc(PromptHistory.created_at))
         .limit(20)   # last 20 messages keeps context without blowing token limit
-    )
-    return [{"role": r.role, "content": r.content} for r in rows]
+    )).all()
+    return [{"role": r.role, "content": r.content} for r in reversed(rows)]
+
+
+def _build_messages(history: list[dict], user_message: str) -> list[dict]:
+    """
+    Turn stored history + the new message into a valid Claude message list:
+    must start with a user turn, and consecutive same-role turns are merged.
+    The route saves the user's message before calling the agent, so it may
+    already be the last history entry — don't add it twice.
+    """
+    if history and history[-1] == {"role": "user", "content": user_message}:
+        history = history[:-1]
+    messages: list[dict] = []
+    for m in [*history, {"role": "user", "content": user_message}]:
+        if not m["content"]:
+            continue
+        if not messages and m["role"] != "user":
+            continue
+        if messages and messages[-1]["role"] == m["role"]:
+            messages[-1]["content"] += "\n\n" + m["content"]
+        else:
+            messages.append({"role": m["role"], "content": m["content"]})
+    return messages
 
 
 async def _run_agent(
@@ -54,7 +74,7 @@ async def _run_agent(
     extra_context: dict = None,
 ) -> str:
     """
-    Core agentic loop using MCP + Groq.
+    Core agentic loop using MCP + Claude.
     Works for both patient and doctor scenarios.
     """
     # ── Step 1: Connect to MCP server and discover tools dynamically ──────────
@@ -65,17 +85,15 @@ async def _run_agent(
             # tools/list — LLM will use these descriptions to decide what to call
             tools_result = await mcp_session.list_tools()
 
-            # Convert MCP tool format → Groq/OpenAI tool format
-            groq_tools = []
-            for tool in tools_result.tools:
-                groq_tools.append({
-                    "type": "function",
-                    "function": {
-                        "name": tool.name,
-                        "description": tool.description,
-                        "parameters": tool.inputSchema,
-                    },
-                })
+            # Convert MCP tool format → Claude tool format
+            claude_tools = [
+                {
+                    "name": tool.name,
+                    "description": tool.description or "",
+                    "input_schema": tool.inputSchema,
+                }
+                for tool in tools_result.tools
+            ]
 
             # ── Step 2: Build message history for multi-turn context ──────────
             history = await _load_history(session_id, db)
@@ -86,9 +104,7 @@ async def _run_agent(
                 ctx_str = "\n".join(f"{k}: {v}" for k, v in extra_context.items())
                 full_system += f"\n\nContext for this session:\n{ctx_str}"
 
-            messages = [{"role": "system", "content": full_system}]
-            messages.extend(history)
-            messages.append({"role": "user", "content": user_message})
+            messages = _build_messages(history, user_message)
 
             # ── Step 3: Agentic loop ──────────────────────────────────────────
             # We loop because the LLM might call multiple tools in sequence
@@ -98,64 +114,61 @@ async def _run_agent(
 
             for _ in range(max_iterations):
                 try:
-                    response = await groq_client.chat.completions.create(
-                        model=GROQ_MODEL,
+                    response = await claude_client.messages.create(
+                        model=CLAUDE_MODEL,
+                        max_tokens=16000,
+                        system=full_system,
                         messages=messages,
-                        tools=groq_tools,
-                        tool_choice="auto",  # LLM decides — no hardcoding
-                        temperature=0.1,     # low temp = consistent, predictable tool calls
-                        max_tokens=4096,
+                        tools=claude_tools,
+                        tool_choice={"type": "auto"},  # LLM decides — no hardcoding
+                        output_config={"effort": "medium"},
                     )
-                except Exception as groq_err:
+                except anthropic.APIError:
                     # If tools already ran, return their results gracefully instead of crashing
                     if last_tool_results:
                         summaries = [f"{name}: {res[:300]}" for name, res in last_tool_results]
                         return "Done. " + " | ".join(summaries)
                     raise
 
-                msg = response.choices[0].message
+                if response.stop_reason == "refusal":
+                    return "Sorry, I can't help with that request."
+
+                text = "\n".join(b.text for b in response.content if b.type == "text").strip()
+                tool_uses = [b for b in response.content if b.type == "tool_use"]
 
                 # If no tool calls → LLM is done, return the final answer
-                if not msg.tool_calls:
-                    return msg.content or "Done."
+                if not tool_uses:
+                    return text or "Done."
 
                 # ── Step 4: Execute each tool call via MCP server ─────────────
-                # Add LLM's decision to message history
-                messages.append({
-                    "role": "assistant",
-                    "content": msg.content or "",
-                    "tool_calls": [
-                        {
-                            "id": tc.id,
-                            "type": "function",
-                            "function": {
-                                "name": tc.function.name,
-                                "arguments": tc.function.arguments,
-                            },
-                        }
-                        for tc in msg.tool_calls
-                    ],
-                })
+                # Append the full assistant turn (thinking + tool_use blocks, unmodified)
+                messages.append({"role": "assistant", "content": response.content})
 
-                # Execute each tool and collect results
                 last_tool_results = []
-                for tool_call in msg.tool_calls:
-                    tool_name = tool_call.function.name
-                    tool_args = json.loads(tool_call.function.arguments)
-
-                    print(f"[Agent] Calling tool: {tool_name} with {tool_args}")
+                tool_results = []
+                for tool_use in tool_uses:
+                    print(f"[Agent] Calling tool: {tool_use.name} with {tool_use.input}")
 
                     # ← This goes through MCP protocol (tools/call), not direct fn call
-                    tool_result = await mcp_session.call_tool(tool_name, tool_args)
-                    result_text = tool_result.content[0].text if tool_result.content else "No result"
-                    last_tool_results.append((tool_name, result_text))
+                    try:
+                        tool_result = await mcp_session.call_tool(tool_use.name, tool_use.input)
+                        result_text = "\n".join(
+                            c.text for c in tool_result.content if getattr(c, "text", None)
+                        ) or "No result"
+                        is_error = bool(tool_result.isError)
+                    except Exception as e:
+                        result_text, is_error = f"Error: {e}", True
 
-                    # Add tool result back into message history
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tool_call.id,
+                    last_tool_results.append((tool_use.name, result_text))
+                    tool_results.append({
+                        "type": "tool_result",
+                        "tool_use_id": tool_use.id,
                         "content": result_text,
+                        "is_error": is_error,
                     })
+
+                # All results go back in a single user message
+                messages.append({"role": "user", "content": tool_results})
 
             return "I was unable to complete the request after multiple attempts."
 

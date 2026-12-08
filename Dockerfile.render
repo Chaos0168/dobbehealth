@@ -1,0 +1,18 @@
+# Render image: FastAPI + MCP server in one container, plus SQL for first-boot init.
+# Build context is the repo root (see render.yaml).
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY backend/ .
+COPY database/ /app/database/
+
+ENV PYTHONUNBUFFERED=1 SQL_DIR=/app/database
+
+CMD ["./start_render.sh"]

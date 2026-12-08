@@ -2,7 +2,11 @@
 main.py — FastAPI application entry point
 This is where the app boots up, middleware is configured, and routes are registered
 """
+import asyncio
+from urllib.parse import urlparse
+
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
@@ -46,6 +50,21 @@ app.include_router(doctor.router, prefix="/api/doctor", tags=["Doctor Dashboard"
 
 
 # ── Health check ──────────────────────────────────────────────────────────────
-@app.get("/health")
+# Pinged by Render's health check and the uptime bot. HEAD is allowed because
+# many uptime monitors use it. Returns 503 if the MCP server isn't reachable,
+# since chat and reports can't work without it.
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health():
-    return {"status": "ok", "service": "DOBBE AI Backend"}
+    host = urlparse(settings.mcp_server_url)
+    try:
+        _, writer = await asyncio.wait_for(
+            asyncio.open_connection(host.hostname, host.port or 80), timeout=2
+        )
+        writer.close()
+        await writer.wait_closed()
+    except (OSError, asyncio.TimeoutError):
+        return JSONResponse(
+            status_code=503,
+            content={"status": "degraded", "service": "DOBBE AI Backend", "mcp": "down"},
+        )
+    return {"status": "ok", "service": "DOBBE AI Backend", "mcp": "up"}

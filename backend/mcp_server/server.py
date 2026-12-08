@@ -21,8 +21,9 @@ from mcp_server.tools import availability, booking, stats, email_tool, slack_too
 
 # ── Create the MCP server instance ────────────────────────────────────────────
 # This name appears when the client calls initialize()
-# PORT is set by hosting platforms (e.g. Railway); falls back to 8001 locally
-MCP_PORT = int(os.getenv("PORT", os.getenv("MCP_PORT", "8001")))
+# MCP_PORT wins so the MCP server can share a container with FastAPI (Render);
+# otherwise PORT (set by hosting platforms when run standalone), then 8001 locally
+MCP_PORT = int(os.getenv("MCP_PORT", os.getenv("PORT", "8001")))
 mcp = FastMCP("dobbe-mcp-server", host="0.0.0.0", port=MCP_PORT)
 
 # ── Register all tools — each module adds its tools to this instance ──────────
