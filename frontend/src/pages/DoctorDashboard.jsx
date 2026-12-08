@@ -121,7 +121,7 @@ export default function DoctorDashboard() {
           <span style={{ fontWeight: 700, color: "#1e3a8a", fontSize: 16 }}>
             AI Report Assistant
           </span>
-          <span style={styles.badge}>Powered by Llama 4 · MCP Agent</span>
+          <span style={styles.badge}>Powered by Claude Haiku · MCP Agent</span>
         </div>
 
         <div style={styles.messages}>
