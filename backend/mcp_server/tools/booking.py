@@ -13,6 +13,8 @@ from mcp.server.fastmcp import FastMCP
 
 DB_URL = os.getenv("DATABASE_URL", "postgresql://admin:admin123@localhost:5432/dobbeai")
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+# Demo: send every confirmation to one inbox (Resend free tier only delivers to the account owner)
+EMAIL_REDIRECT_TO = os.getenv("EMAIL_REDIRECT_TO", "").strip()
 FROM_EMAIL = os.getenv("FROM_EMAIL", "onboarding@resend.dev")
 
 
@@ -134,7 +136,7 @@ def register(mcp: FastMCP):
                         },
                         json={
                             "from": f"DOBBE Health <{FROM_EMAIL}>",
-                            "to": [patient["email"]],
+                            "to": [EMAIL_REDIRECT_TO or patient["email"]],
                             "subject": f"Appointment Confirmed - {doctor['name']} on {appt_date.strftime('%B %d, %Y')}",
                             "html": html,
                         },
@@ -142,7 +144,7 @@ def register(mcp: FastMCP):
                     )
                 if resp.status_code in (200, 201):
                     await conn.execute("UPDATE appointments SET email_sent = true WHERE id = $1", appt_id)
-                    email_status = f"Confirmation email sent to {patient['email']}."
+                    email_status = f"Confirmation email sent to {EMAIL_REDIRECT_TO or patient['email']}."
                 else:
                     email_status = f"Email could not be sent (status {resp.status_code})."
                     print(f"[Email] Resend error: {resp.text}")

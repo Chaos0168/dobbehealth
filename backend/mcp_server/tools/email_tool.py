@@ -9,6 +9,8 @@ import os
 from mcp.server.fastmcp import FastMCP
 
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+# Demo: send every confirmation to one inbox (Resend free tier only delivers to the account owner)
+EMAIL_REDIRECT_TO = os.getenv("EMAIL_REDIRECT_TO", "").strip()
 FROM_EMAIL = os.getenv("FROM_EMAIL", "appointments@dobbeai.com")
 
 
@@ -57,7 +59,7 @@ def register(mcp: FastMCP):
                     },
                     json={
                         "from": f"DOBBE Health <{FROM_EMAIL}>",
-                        "to": [patient_email],
+                        "to": [EMAIL_REDIRECT_TO or patient_email],
                         "subject": f"Appointment Confirmed - {doctor_name} on {appointment_date}",
                         "html": html,
                     },
@@ -65,7 +67,7 @@ def register(mcp: FastMCP):
                 )
             print(f"[Email] Resend status={resp.status_code} body={resp.text}")
             if resp.status_code in (200, 201):
-                return f"✅ Confirmation email sent to {patient_email}"
+                return f"✅ Confirmation email sent to {EMAIL_REDIRECT_TO or patient_email}"
             else:
                 return f"⚠️ Email send failed (status {resp.status_code}): {resp.text}"
         except Exception as e:
